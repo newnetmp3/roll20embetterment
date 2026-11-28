@@ -3,9 +3,9 @@
     "roll20-campaign-exporter@newnetmp3.github.io": {
       "updates": [
         {
-          "version": "1.0.12",
-          "update_link": "https://github.com/newnetmp3/roll20embetterment/releases/download/roll20-campaign-exporter-v1.0.12/roll20-campaign-exporter-1.0.12.xpi",
-          "update_hash": "sha256:e99ba0b60961e79d27ea53cf4c2b92a6c210800d870169af50c253d2f129086c"
+          "version": "1.0.13",
+          "update_link": "https://github.com/newnetmp3/roll20embetterment/releases/download/roll20-campaign-exporter-v1.0.13/roll20-campaign-exporter-1.0.13.xpi",
+          "update_hash": "sha256:877062e467097ffca404e1542606183cb1e0b69aaade6b310ff01a31d70566b5"
         }
       ]
     }
