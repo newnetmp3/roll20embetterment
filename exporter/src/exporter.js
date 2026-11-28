@@ -8,8 +8,11 @@
 //    with the add-on's sheet reader (their data isn't in Roll20's attributes).
 // 3. Every image and audio file is downloaded once through background.js and
 //    stored under assets/; campaign.json maps each URL to its file.
-// 4. Output: "<campaign> - Foundry export part N.zip", each at most ~1 GB.
+// 4. Output: "<campaign> - Foundry export part N.zip", each at most ~500 MB.
 //    campaign.json is in the last part.
+// "Selected characters" exports just the characters ticked in the panel
+// (with their art, tokens, bios and 2024-sheet readings) as a small campaign
+// of its own, "<campaign> - characters", for the same importer.
 (function (G) {
   'use strict';
   const C = G.R20C;
@@ -152,6 +155,16 @@
       button.go { border-color: #d9a441; color: #d9a441; }
       button:disabled { opacity: .5; cursor: default; }
       progress { width: 100%; margin-top: 8px; }
+      .mode { display: flex; gap: 14px; margin: 2px 0 6px; }
+      .chars { display: none; border: 1px solid #3d4250; border-radius: 6px; padding: 6px; margin: 4px 0 6px; }
+      .chars.on { display: block; }
+      .chars .tools { display: flex; gap: 6px; align-items: center; }
+      .chars input[type=search] { flex: 1; min-width: 0; background: #272a33; color: #e8e9ee; border: 1px solid #3d4250; border-radius: 6px; padding: 4px 8px; font: inherit; }
+      .chars ul { list-style: none; margin: 6px 0 0; padding: 0; max-height: 220px; overflow: auto; }
+      .chars li label { margin: 1px 0; }
+      .chars .sub { color: #9aa0ae; font-size: 12px; }
+      .chars .pc { color: #d9a441; font-size: 11px; border: 1px solid #d9a441; border-radius: 4px; padding: 0 4px; }
+      .chars .count { color: #9aa0ae; font-size: 12px; margin-top: 4px; }
       pre { height: 150px; overflow: auto; background: #272a33; border-radius: 6px; padding: 6px; margin: 8px 0 0; font-size: 12px; white-space: pre-wrap; }`;
     const p = document.createElement('div');
     p.className = 'p';
@@ -164,8 +177,71 @@
     bar.max = 1; bar.value = 0;
     const status = h('p', 'Ready.');
     const log = h('pre');
-    p.append(h('h2', 'Export campaign for Foundry'),
-      h('p', 'Saves this whole campaign as zip files for the Foundry importer. Large campaigns take a while; keep this tab open. Firefox may ask where to save each part.'),
+    // What to export: the whole campaign, or only the ticked characters.
+    const radio = (value, text, on) => { const l = h('label'); const r = h('input'); r.type = 'radio'; r.name = 'r20x-mode'; r.value = value; r.checked = on; l.append(r, document.createTextNode(text)); return l; };
+    const mode = h('div');
+    mode.className = 'mode';
+    mode.append(radio('campaign', 'Whole campaign', true), radio('characters', 'Selected characters', false));
+    const picker = h('div');
+    picker.className = 'chars';
+    const filter = h('input');
+    filter.type = 'search';
+    filter.placeholder = 'Filter by name or folder';
+    const allBtn = h('button', 'All shown');
+    const noneBtn = h('button', 'None');
+    const tools = h('div');
+    tools.className = 'tools';
+    tools.append(filter, allBtn, noneBtn);
+    const listEl = h('ul');
+    const count = h('div');
+    count.className = 'count';
+    picker.append(tools, listEl, count);
+    const chosen = new Set();
+    let roster = null;
+    const charMode = () => root.querySelector('input[name="r20x-mode"]:checked').value === 'characters';
+    const recount = () => { count.textContent = `${chosen.size} chosen` + (roster ? ` of ${roster.length}` : ''); };
+    const draw = () => {
+      listEl.textContent = '';
+      if (!roster) { listEl.append(h('li', 'Reading the Journal…')); return; }
+      const q = filter.value.trim().toLowerCase();
+      const shown = roster.filter((c) => !q || (c.name + ' ' + c.folder).toLowerCase().includes(q));
+      if (!shown.length) listEl.append(h('li', roster.length ? 'No character matches.' : 'No characters in this campaign.'));
+      for (const c of shown) {
+        const li = h('li');
+        const l = h('label');
+        const box = h('input');
+        box.type = 'checkbox';
+        box.dataset.id = c.id;
+        box.checked = chosen.has(c.id);
+        box.addEventListener('change', () => { if (box.checked) chosen.add(c.id); else chosen.delete(c.id); recount(); });
+        l.append(box, document.createTextNode(c.name));
+        if (c.pc) { const b = h('span', 'PC'); b.className = 'pc'; l.append(b); }
+        const sub = [c.folder, c.archived ? 'archived' : ''].filter(Boolean).join(' · ');
+        if (sub) { const s = h('span', sub); s.className = 'sub'; l.append(s); }
+        li.append(l);
+        listEl.append(li);
+      }
+      recount();
+    };
+    const shownIds = () => [...listEl.querySelectorAll('input[data-id]')].map((b) => b.dataset.id);
+    allBtn.addEventListener('click', () => { for (const id of shownIds()) chosen.add(id); draw(); });
+    noneBtn.addEventListener('click', () => { chosen.clear(); draw(); });
+    filter.addEventListener('input', draw);
+    mode.addEventListener('change', async () => {
+      const on = charMode();
+      picker.classList.toggle('on', on);
+      go.textContent = on ? 'Export characters' : 'Export';
+      if (on && !roster) {
+        draw();
+        const r = await listCharacters();
+        if (r.error) say('Could not list characters: ' + r.error);
+        roster = r.characters;
+        draw();
+      }
+    });
+    p.append(h('h2', 'Export for Foundry'),
+      h('p', 'Saves this whole campaign, or just the characters you choose, as zip files for the Foundry importer. Large campaigns take a while; keep this tab open. Firefox may ask where to save each part.'),
+      mode, picker,
       opt('assets', 'Images and audio', true),
       opt('sheets', 'Read 2024-sheet characters (opens each sheet hidden; slower)', true),
       bar, status, log, (() => { const r = h('div'); r.className = 'row'; r.append(close, go); return r; })());
@@ -177,8 +253,12 @@
     close.addEventListener('click', () => { if (running) { cancelled = true; say('Stopping…'); } else host.style.display = 'none'; });
     go.addEventListener('click', async () => {
       if (running) return;
-      running = true; cancelled = false; go.disabled = true; close.textContent = 'Stop';
       const opts = Object.fromEntries([...root.querySelectorAll('[data-k]')].map((c) => [c.dataset.k, c.checked]));
+      if (charMode()) {
+        if (!chosen.size) { set('Tick at least one character to export.'); return; }
+        opts.only = [...chosen];
+      }
+      running = true; cancelled = false; go.disabled = true; close.textContent = 'Stop';
       try { await run(opts, say, set); } catch (e) { say('Stopped: ' + ((e && e.message) || e)); set('Stopped.'); console.error('[Roll20embetterment export]', e); }
       running = false; go.disabled = false; close.textContent = 'Close';
     });
@@ -186,7 +266,19 @@
   }
 
   // ---- steps ------------------------------------------------------------------------------
-  function collect(set) {
+  // Every character in the campaign: { characters: [{ id, name, folder, archived, pc }] }.
+  function listCharacters() {
+    return new Promise((resolve) => {
+      const on = (e) => { off(); try { resolve(JSON.parse(e.detail)); } catch (err) { resolve({ characters: [], error: String(err) }); } };
+      const off = () => document.removeEventListener('r20x-list', on);
+      document.addEventListener('r20x-list', on);
+      document.dispatchEvent(new CustomEvent('r20x-list-get'));
+      setTimeout(() => { off(); resolve({ characters: [], error: 'Roll20 did not answer; is the campaign still loading?' }); }, 10000);
+    });
+  }
+
+  // only: character ids for a characters-only export, or undefined.
+  function collect(set, only) {
     return new Promise((resolve, reject) => {
       const chunks = [];
       const off = () => { for (const [t, f] of handlers) document.removeEventListener(t, f); };
@@ -200,7 +292,7 @@
         }],
       ];
       for (const [t, f] of handlers) document.addEventListener(t, f);
-      document.dispatchEvent(new CustomEvent('r20x-collect'));
+      document.dispatchEvent(new CustomEvent('r20x-collect', { detail: JSON.stringify(only ? { only } : {}) }));
     });
   }
 
@@ -295,10 +387,17 @@
   async function run(opts, say, set) {
     const isGM = !!document.getElementById('layers-label') || !!(G.wrappedJSObject && G.wrappedJSObject.is_gm);
     if (!isGM) say('Note: you are not the GM here, so GM-only things (GM layer, GM notes, hidden handouts) will be missing.');
-    say('Reading the campaign…');
-    const camp = await collect(set);
+    const only = opts.only && opts.only.length ? opts.only : null;
+    say(only ? `Reading ${only.length} character${only.length === 1 ? '' : 's'}…` : 'Reading the campaign…');
+    const camp = await collect(set, only);
+    if (only) {
+      // Its own name, so unpacking it on the server doesn't replace the
+      // whole-campaign export of the same game.
+      camp.campaign_title = (camp.campaign_title || 'Roll20 campaign') + ' - characters';
+    }
     const title = (camp.campaign_title || 'Roll20 campaign').replace(/[\\/:*?"<>|]+/g, ' ').trim() || 'Roll20 campaign';
-    say(`${camp.pages.length} pages, ${camp.characters.length} characters, ${camp.handouts.length} handouts, ${(camp.tables || []).length} tables, ${(camp.jukebox || []).length} tracks.`);
+    if (only) say(`${camp.characters.length} character${camp.characters.length === 1 ? '' : 's'}: ${camp.characters.map((ch) => ch.name).join(', ')}.`);
+    else say(`${camp.pages.length} pages, ${camp.characters.length} characters, ${camp.handouts.length} handouts, ${(camp.tables || []).length} tables, ${(camp.jukebox || []).length} tracks.`);
     const blank = camp.characters.filter((ch) => !(ch.attributes || []).length);
     say(`  sheet data for ${camp.characters.length - blank.length} of ${camp.characters.length} characters` + (blank.length ? ` (no sheet data saved in Roll20 for: ${blank.slice(0, 12).map((ch) => ch.name).join(', ')}${blank.length > 12 ? ', …' : ''})` : '') + '.');
 

@@ -21,6 +21,8 @@ Compared with r20Exporter it:
   is much smaller;
 - reads characters on the **2024 sheet** by opening each one hidden, so their
   stats, skills, attacks, actions, features, items and spells come across;
+- can export just the characters you pick (**Selected characters**), to
+  bring a few PCs or NPCs into an existing Foundry world;
 - saves zip files of up to 500 MB each ("… part 1.zip", "… part 2.zip", …).
   Give `r20prep.py` part 1; it finds the other parts in the same folder.
 

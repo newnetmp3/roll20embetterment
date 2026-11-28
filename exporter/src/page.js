@@ -28,8 +28,8 @@
   }
   const unescapeText = (s) => { try { return unescape(String(s || '')); } catch { return String(s || ''); } };
 
-  async function loadEverything(C) {
-    const pages = C.pages.models;
+  async function loadEverything(C, chars, withPages) {
+    const pages = withPages ? C.pages.models : [];
     const archived = pages.filter((p) => !p.fullyLoaded);
     for (const [i, p] of archived.entries()) {
       progress('Loading archived pages', i, archived.length);
@@ -40,8 +40,8 @@
     let last = -1;
     let still = 0;
     for (let t = 0; t < 60 && still < 3; t++) {
-      const n = C.characters.models.reduce((s, c) => s + (c.attribs ? c.attribs.length : 0), 0);
-      progress('Loading character sheets', C.characters.models.filter((c) => c.attribs && c.attribs.length).length, C.characters.models.length);
+      const n = chars.reduce((s, c) => s + (c.attribs ? c.attribs.length : 0), 0);
+      progress('Loading character sheets', chars.filter((c) => c.attribs && c.attribs.length).length, chars.length);
       still = n === last ? still + 1 : 0;
       last = n;
       await wait(1000);
@@ -74,17 +74,34 @@
     return (await stored(coll)) || [];
   }
 
-  async function collect() {
+  // Keep only the given ids in a Journal folder tree, dropping folders left empty.
+  function pruneTree(tree, keep) {
+    const out = [];
+    for (const e of tree || []) {
+      if (typeof e === 'string') { if (keep.has(e)) out.push(e); continue; }
+      if (!e || typeof e !== 'object') continue;
+      const i = pruneTree(e.i, keep);
+      if (i.length) out.push({ ...e, i });
+    }
+    return out;
+  }
+
+  // only: character ids to export (just those characters, nothing else), or
+  // null for the whole campaign.
+  async function collect(only) {
     const C = window.Campaign;
     if (!C || !C.pages) throw new Error('The Roll20 campaign has not finished loading.');
-    await loadEverything(C);
+    const keep = only ? new Set(only) : null;
+    const chars = keep ? C.characters.models.filter((c) => keep.has(c.id)) : C.characters.models;
+    if (keep && !chars.length) throw new Error('None of the chosen characters are in this campaign any more.');
+    await loadEverything(C, chars, !keep);
     const out = json(C);
     out.R20Exporter_format = '1.0';
-    out.r20e = { format: 1, exported: new Date().toISOString(), exporter: 'Roll20embetterment' };
+    out.r20e = { format: 1, exported: new Date().toISOString(), exporter: 'Roll20embetterment', scope: keep ? 'characters' : 'campaign' };
     out.campaign_title = String(document.title || '').split('|')[0].trim();
     out.campaign_id = window.campaign_id;
 
-    out.pages = C.pages.models.map((p, i) => {
+    out.pages = keep ? [] : C.pages.models.map((p, i) => {
       progress('Reading pages', i, C.pages.models.length);
       const d = json(p);
       d.zorder = String(d.zorder || '').split(',').filter(Boolean);
@@ -99,7 +116,6 @@
       return d;
     });
 
-    const chars = C.characters.models;
     // Attributes and abilities for every character, a few at a time.
     const sheetData = new Map();
     let loaded = 0;
@@ -127,7 +143,7 @@
       out.characters.push(d);
     }
 
-    const handouts = C.handouts.models;
+    const handouts = keep ? [] : C.handouts.models;
     out.handouts = [];
     for (const [i, h] of handouts.entries()) {
       progress('Reading handouts', i, handouts.length);
@@ -139,15 +155,18 @@
       out.handouts.push(d);
     }
 
+    // Players stay in a characters-only export: the importer maps them to
+    // Foundry users for ownership.
     out.players = C.players.models.map(json);
     out.macros = [];
-    for (const p of C.players.models) for (const m of list(p.macros)) out.macros.push({ ...m, player_id: p.id });
-    out.decks = (C.decks ? C.decks.models : []).map((d) => ({ ...json(d), cards: list(d.cards) }));
-    out.tables = (C.rollabletables ? C.rollabletables.models : []).map((t) => ({ ...json(t), items: list(t.tableitems) }));
-    out.jukebox = window.Jukebox && window.Jukebox.playlist ? list(window.Jukebox.playlist) : [];
-    out.jukeboxfolder = parse(out.jukeboxfolder, []);
+    if (!keep) for (const p of C.players.models) for (const m of list(p.macros)) out.macros.push({ ...m, player_id: p.id });
+    out.decks = keep ? [] : (C.decks ? C.decks.models : []).map((d) => ({ ...json(d), cards: list(d.cards) }));
+    out.tables = keep ? [] : (C.rollabletables ? C.rollabletables.models : []).map((t) => ({ ...json(t), items: list(t.tableitems) }));
+    out.jukebox = !keep && window.Jukebox && window.Jukebox.playlist ? list(window.Jukebox.playlist) : [];
+    out.jukeboxfolder = keep ? [] : parse(out.jukeboxfolder, []);
     out.journalfolder = parse(out.journalfolder, []);
-    out.turnorder = parse(out.turnorder, []);
+    if (keep) out.journalfolder = pruneTree(out.journalfolder, keep);
+    out.turnorder = keep ? [] : parse(out.turnorder, []);
     // Things not filed in a folder still belong in the tree.
     const ids = (tree, acc = new Set()) => { for (const e of tree || []) { if (typeof e === 'string') acc.add(e); else ids(e.i, acc); } return acc; };
     const inJournal = ids(out.journalfolder);
@@ -175,7 +194,31 @@
     } catch (err) { send('sheetdata', { req, attributes: [], abilities: [], error: String(err && err.message || err) }); }
   });
 
-  document.addEventListener('r20x-collect', () => {
-    collect().catch((e) => send('error', { message: String((e && e.message) || e) }));
+  // The character list for the exporter's "Selected characters" choice,
+  // with each one's Journal folder path. Asked as r20x-list-get.
+  document.addEventListener('r20x-list-get', () => {
+    try {
+      const C = window.Campaign;
+      if (!C || !C.characters) throw new Error('The Roll20 campaign has not finished loading.');
+      const where = new Map();
+      const walk = (tree, path) => {
+        for (const e of tree || []) {
+          if (typeof e === 'string') where.set(e, path);
+          else if (e && typeof e === 'object') walk(e.i, path ? path + ' / ' + (e.n || '') : (e.n || ''));
+        }
+      };
+      walk(parse(C.get && C.get('journalfolder'), []), '');
+      const chars = C.characters.models.map((c) => {
+        const d = json(c);
+        return { id: c.id, name: d.name || '(unnamed)', folder: where.get(c.id) || '', archived: !!d.archived, pc: split(d.controlledby).length > 0 };
+      }).sort((a, b) => a.name.localeCompare(b.name));
+      send('list', { characters: chars });
+    } catch (e) { send('list', { characters: [], error: String((e && e.message) || e) }); }
+  });
+
+  document.addEventListener('r20x-collect', (e) => {
+    let only = null;
+    try { const d = e.detail ? JSON.parse(e.detail) : null; if (d && Array.isArray(d.only)) only = d.only.map(String); } catch { /* whole campaign */ }
+    collect(only).catch((err) => send('error', { message: String((err && err.message) || err) }));
   });
 })();

@@ -15,7 +15,7 @@ export const exporterManifest = {
   manifest_version: 3,
   name: 'Roll20embetterment Campaign Exporter',
   version: exporterVersion,
-  description: 'Unofficial. Saves a whole Roll20 campaign (pages, tokens, walls, characters incl. 2024 sheets, handouts, tables, jukebox, every image) as zip files for the Foundry VTT importer.',
+  description: 'Unofficial. Saves a whole Roll20 campaign (pages, tokens, walls, characters incl. 2024 sheets, handouts, tables, jukebox, every image), or just chosen characters, as zip files for the Foundry VTT importer.',
   icons: { 48: 'icons/icon.svg', 96: 'icons/icon.svg' },
   action: { default_title: 'Export this Roll20 campaign for Foundry', default_icon: 'icons/icon.svg' },
   background: { scripts: ['exporter/src/background.js'] },
