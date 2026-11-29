@@ -5,14 +5,16 @@ Imports a Roll20 campaign exported with
 zip: `campaign.json`, `characters/`, `journal/`, `pages/`, `jukebox/`) into a
 Foundry VTT v14 world running dnd5e 6.
 
-Two steps: a script on the Foundry server unpacks the export, then a Foundry
-module creates everything inside your world.
+Everything happens in Foundry's own windows: install the module once from
+its manifest URL, then upload the export in the importer window and import.
 
 ## 0. Export from Roll20 (recommended: the Campaign Exporter add-on)
 
 Install **Roll20embetterment Campaign Exporter** (a separate Firefox add-on,
 see [exporter/](../exporter/README.md)), open the campaign in Roll20 as GM,
-click its toolbar button → Export. Keep the tab open until it says Done.
+click its toolbar button → **Export** (or **Selected characters** →
+**Export characters** for just some characters). Keep the tab open until it
+says Done. The zips land in `Downloads/Roll20 export/`.
 
 Compared with r20Exporter it:
 - downloads every image and audio file through the add-on, so Roll20 can't
@@ -21,38 +23,48 @@ Compared with r20Exporter it:
   is much smaller;
 - reads characters on the **2024 sheet** by opening each one hidden, so their
   stats, skills, attacks, actions, features, items and spells come across;
-- can export just the characters you pick (**Selected characters**), to
-  bring a few PCs or NPCs into an existing Foundry world;
+- can export just the characters you pick, to bring a few PCs or NPCs into
+  an existing Foundry world;
 - saves zip files of up to 500 MB each ("… part 1.zip", "… part 2.zip", …).
-  Give `r20prep.py` part 1; it finds the other parts in the same folder.
 
-r20Exporter zips still work: `r20prep.py` downloads the images they're
-missing on the server.
+r20Exporter zips work too.
 
-## 1. On the Foundry server (Arch Linux)
+## 1. Install the module in Foundry (once)
 
-```bash
-git clone https://github.com/newnetmp3/roll20embetterment.git
-cd roll20embetterment/importer
-sudo python3 r20prep.py "/home/scott/Downloads/The Shattered Lands - Foundry export part 1.zip"
-```
+1. In Foundry's Setup screen: **Add-on Modules → Install Module**.
+2. Paste this into **Manifest URL** and press **Install**:
+   `https://raw.githubusercontent.com/newnetmp3/roll20embetterment/main/importer/module/module.json`
 
-It unpacks into `Data/r20import/<campaign>/`, fixes image file types,
-writes an index, installs the **Roll20 Campaign Import** module into
-`Data/modules/r20import`, and makes `komovtt` the owner. Defaults:
-`--data /home/komovtt/.local/share/FoundryVTT/Data --user komovtt`.
-It checks free disk space first (the unpacked copy is about the zip's size).
+Foundry then offers updates in **Add-on Modules → Update All** like any other
+module. If an older copy of *Roll20 Campaign Import* is already installed
+(from `r20prep.py`), delete it in **Add-on Modules** first (the trash icon),
+then install from the URL so it can update itself.
 
-## 2. In Foundry
+## 2. Upload and import
 
-1. Return to Setup (or restart Foundry) so it sees the new module.
-2. Create a world with **Dungeons & Dragons Fifth Edition** and launch it.
-3. **Game Settings → Manage Modules**: enable *Roll20 Campaign Import*.
-4. **Game Settings → Configure Settings → Roll20 Campaign Import → Open importer**.
-5. Pick the campaign, match Roll20 players to Foundry users, press **Import**.
+1. Launch the world you want to import into (a **Dungeons & Dragons Fifth
+   Edition** world; a new one for a whole campaign, any world for a few
+   characters).
+2. **Game Settings → Manage Modules**: enable *Roll20 Campaign Import*.
+3. **Game Settings → Configure Settings → Roll20 Campaign Import → Open importer**.
+4. Under **Add a Roll20 export**, choose the zip file(s): every part of a
+   multi-part export at once, plus the files in the "… - audio" folder if the
+   exporter made one. Press **Upload**. It's copied into the server's
+   `Data/r20import/<campaign>/` folder (a characters-only export gets its own
+   `…-characters` folder) and chosen for import.
+5. Match Roll20 players to Foundry users, pick what to import, press **Import**.
 
-Big campaigns take a few minutes. It is safe to run again: things already
-imported are skipped.
+Uploading needs the "Upload New Files" permission, which GMs have. Big
+campaigns take a few minutes to upload and import. It is safe to run again:
+things already imported are skipped. Uploaded exports stay listed in the
+importer, so you can import the same one into other worlds.
+
+### Server-side alternative
+
+`r20prep.py` does the same unpacking from a shell on the Foundry server
+(`sudo python3 r20prep.py "<export> part 1.zip"`, see `--help`), and also
+downloads images an export is missing. You never need it with the
+Campaign Exporter.
 
 ## What comes across
 

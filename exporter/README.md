@@ -15,9 +15,9 @@ need the Roll20embetterment action bar, and the two can be installed together.
    it says Done. Firefox may ask where to save each zip.
    To export only some characters, pick **Selected characters** first, tick
    them (filter by name or Journal folder) and press **Export characters**.
-4. Copy the zips to the Foundry server and run
-   `sudo python3 r20prep.py "<Campaign> - Foundry export part 1.zip"` (it
-   finds the other parts in the same folder), then import in Foundry.
+4. In Foundry, open **Roll20 Campaign Import** (Game Settings → Configure
+   Settings), choose the zip(s) under **Add a Roll20 export**, press
+   **Upload**, then **Import**. See [importer/](../importer/README.md).
 
 ## What it saves
 
@@ -45,9 +45,9 @@ importer can still give owners their characters). Pages, handouts, tables,
 decks, macros and the jukebox are left out, and only those characters' sheets
 are opened, so it's quick even in a big campaign.
 
-The export is named `<Campaign> - characters <date>`, and `r20prep.py`
-unpacks it as its own campaign (`<campaign>-characters`), so it never
-replaces a whole-campaign export. Import it into any dnd5e world the same way;
+The export is named `<Campaign> - characters <date>`, and the importer stores
+it as its own campaign (`<campaign>-characters`), so it never replaces a
+whole-campaign upload. Import it into any dnd5e world the same way;
 characters already in the world are skipped.
 
 ## Permissions

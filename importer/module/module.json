@@ -1,14 +1,17 @@
 {
   "id": "r20import",
   "title": "Roll20 Campaign Import",
-  "description": "Imports a Roll20 campaign exported with r20Exporter (R20Exporter format) into a dnd5e world: pages as scenes with tokens, walls and drawings; characters and NPCs; handouts; roll tables; macros; jukebox. Prepare the export on the server with r20prep.py first.",
-  "version": "1.0.0",
+  "description": "Imports a Roll20 campaign, or just some characters, into a dnd5e world: upload the export from Roll20embetterment Campaign Exporter (or r20Exporter) in the importer window, then import pages as scenes with tokens, walls and drawings; characters and NPCs; handouts; roll tables; macros; jukebox.",
+  "version": "1.1.0",
   "compatibility": { "minimum": "14", "verified": "14.370" },
   "relationships": {
     "systems": [{ "id": "dnd5e", "type": "system", "compatibility": { "minimum": "6.0.0", "verified": "6.0.6" } }]
   },
-  "authors": [{ "name": "newnetmp3" }],
+  "authors": [{ "name": "newnetmp3", "url": "https://github.com/newnetmp3" }],
   "esmodules": ["scripts/app.js"],
   "url": "https://github.com/newnetmp3/roll20embetterment/tree/main/importer",
-  "license": "MIT"
+  "bugs": "https://github.com/newnetmp3/roll20embetterment/issues",
+  "license": "MIT",
+  "manifest": "https://raw.githubusercontent.com/newnetmp3/roll20embetterment/main/importer/module/module.json",
+  "download": "https://github.com/newnetmp3/roll20embetterment/releases/download/r20import-v1.1.0/r20import.zip"
 }

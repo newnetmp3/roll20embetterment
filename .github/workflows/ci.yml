@@ -14,6 +14,7 @@ jobs:
       - run: npm run check
       - run: node scripts/build-foundry.mjs
       - run: node scripts/build-exporter.mjs
+      - run: node scripts/build-importer.mjs
       - run: npx --yes web-ext@8.3.0 lint --self-hosted --source-dir dist/exporter/extension --warnings-as-errors=false
       - run: npx --yes web-ext@8.3.0 lint --self-hosted --source-dir dist/firefox/extension --warnings-as-errors=false
       - uses: actions/upload-artifact@v4
@@ -23,3 +24,4 @@ jobs:
             dist/firefox/*.zip
             dist/foundry/*.zip
             dist/exporter/*.zip
+            dist/importer/*.zip

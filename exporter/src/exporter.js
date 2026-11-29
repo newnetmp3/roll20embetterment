@@ -1,6 +1,6 @@
 // Roll20embetterment Campaign Exporter: saves a whole Roll20 campaign as zip
-// files for the Foundry importer (importer/r20prep.py + the Roll20 Campaign
-// Import module). Opened from the add-on's toolbar button.
+// files for the Foundry importer (the Roll20 Campaign Import module, which
+// uploads them from its window). Opened from the add-on's toolbar button.
 //
 // 1. page.js (in Roll20's page) reads the campaign: pages, characters,
 //    handouts, tables, decks, macros, jukebox, folders.
@@ -499,7 +499,8 @@
     set('Saving zip files', 1, 1);
     await Promise.all(saving);
     set(`Done: ${parts} zip file${parts === 1 ? '' : 's'}.`, 1, 1);
-    say(`Done: ${parts} file${parts === 1 ? '' : 's'} named "${base} - Foundry export part N.zip", in Downloads/Roll20 export.\nCopy all ${parts === 1 ? 'of it' : parts + ' together'}${Object.keys(camp.r20e.audioFiles || {}).length ? ` and the folder "${audioFolder}"` : ''} to the same place on the Foundry server and run:\n  sudo python3 r20prep.py "${base} - Foundry export part 1.zip"\n(it finds the other parts next to it).`);
+    const audioNote = Object.keys(camp.r20e.audioFiles || {}).length ? `, plus the files in the folder "${audioFolder}"` : '';
+    say(`Done: ${parts} file${parts === 1 ? '' : 's'} named "${base} - Foundry export part N.zip", in Downloads/Roll20 export.\nIn Foundry: Game Settings → Configure Settings → Roll20 Campaign Import → Open importer. Under "Add a Roll20 export" choose ${parts === 1 ? 'that zip' : `all ${parts} zips`}${audioNote}, press Upload, then Import.`);
   }
 
   C.exporter = { open };

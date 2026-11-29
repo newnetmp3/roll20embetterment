@@ -1,6 +1,9 @@
 // Roll20 Campaign Import: the importer window and the steps that create
-// Foundry documents from a campaign unpacked by r20prep.py.
+// Foundry documents from a Roll20 export. The GM uploads the export's zip
+// files in the window (unpack.js puts them in Data/r20import); campaigns
+// unpacked by r20prep.py on the server work too.
 import { auditCharacter, KIND_LABEL } from './audit.js';
+import { unpackExport } from './unpack.js';
 import { linkDetails } from './convert.js';
 import { convertCharacter, convertPage, convertHandout, convertTable, relinkHTML, tokenSettings, listOf } from './convert.js';
 
@@ -21,7 +24,7 @@ Hooks.once('ready', () => {
 Hooks.once('init', () => {
   game.settings.registerMenu(MOD, 'open', {
     name: 'Roll20 Campaign Import', label: 'Open importer', icon: 'fa-solid fa-file-import',
-    hint: 'Import a Roll20 campaign that r20prep.py unpacked into Data/r20import.',
+    hint: 'Upload a Roll20 export (from Roll20embetterment Campaign Exporter or r20Exporter) and import it into this world.',
     type: ImportApp, restricted: true,
   });
 });
@@ -40,6 +43,7 @@ class ImportApp extends foundry.applications.api.ApplicationV2 {
   chosen = null;
   index = null;
   running = false;
+  logText = '';
 
   async _renderHTML() {
     if (!this.campaigns) this.campaigns = await findCampaigns();
@@ -48,10 +52,55 @@ class ImportApp extends foundry.applications.api.ApplicationV2 {
     root.style.cssText = 'padding:8px;display:flex;flex-direction:column;gap:8px;max-height:calc(100vh - 80px);overflow-y:auto;';
     const h = (tag, text, css) => { const e = document.createElement(tag); if (text) e.textContent = text; if (css) e.style.cssText = css; return e; };
     if (!game.user.isGM) { root.append(h('p', 'Only a GM can import.')); return root; }
+    const bar = h('progress', '', 'width:100%;'); bar.max = 100; bar.value = 0;
+    const log = h('pre', '', 'height:180px;overflow:auto;margin:0;padding:6px;font-size:12px;white-space:pre-wrap;background:rgba(0,0,0,.08);border-radius:4px;');
+    log.textContent = this.logText;
+    // Progress lines ("12/400") replace the previous one instead of piling up.
+    let lastWasProgress = false;
+    const say = (t, isProgress = false) => {
+      if (isProgress && lastWasProgress) this.logText = this.logText.replace(/[^\n]*\n$/, '');
+      lastWasProgress = isProgress;
+      this.logText += t + '\n';
+      log.textContent = this.logText; log.scrollTop = log.scrollHeight;
+      if (!isProgress) console.log('[r20import]', t);
+    };
+    // ---- Upload an export -----------------------------------------------------------
+    root.append(h('h3', 'Add a Roll20 export', 'margin:0'));
+    root.append(h('p', 'Choose the zip file(s) the Campaign Exporter saved (every part of a multi-part export, plus any jukebox audio files saved beside them). They are uploaded into this Foundry server\'s Data/r20import folder, then you can import them below.', 'margin:0;color:var(--color-text-secondary, #777)'));
+    const picker = h('input'); picker.type = 'file'; picker.multiple = true; picker.accept = '.zip,.audio,audio/*';
+    const upload = h('button', 'Upload'); upload.type = 'button';
+    const upRow = h('div', '', 'display:grid;grid-template-columns:1fr 160px;gap:8px;align-items:center;');
+    upRow.append(picker, upload);
+    root.append(upRow);
+    const canUpload = game.user.can('FILES_UPLOAD');
+    if (!canUpload) { upload.disabled = picker.disabled = true; root.append(h('p', 'Your user may not upload files (Configure Settings → User Management → Permissions: "Upload New Files").', 'margin:0;color:#c33')); }
+    upload.addEventListener('click', async () => {
+      if (this.running) return;
+      const chosenFiles = [...(picker.files || [])];
+      if (!chosenFiles.length) { ui.notifications.warn('Choose the export\'s zip file first.'); return; }
+      this.running = true; upload.disabled = true;
+      bar.value = 0;
+      try {
+        const { slug } = await unpackExport(chosenFiles, { put: uploadFile, mkdir: makeDir, say, progress: (f) => { bar.value = Math.round(f * 100); } });
+        this.campaigns = await findCampaigns();
+        if (!this.campaigns.includes(slug)) this.campaigns = [...this.campaigns, slug].sort();
+        await this.choose(slug);
+        say(`Ready: "${slug}" is chosen below. Check the player matches, then press Import.`);
+        ui.notifications.info('Roll20 export uploaded. Check the players, then press Import.');
+        this.running = false;
+        this.render();
+        return;
+      } catch (e) {
+        console.error(e); say('Upload stopped: ' + ((e && e.message) || e)); ui.notifications.error('Roll20 upload stopped: ' + ((e && e.message) || e));
+      }
+      this.running = false; upload.disabled = !canUpload;
+    });
     if (!this.campaigns.length) {
-      root.append(h('p', 'No unpacked campaigns found in Data/r20import. Run r20prep.py on the server first.'));
+      root.append(h('p', 'No uploaded exports yet.', 'margin:0'));
+      root.append(bar, log);
       return root;
     }
+    root.append(h('h3', 'Import into this world', 'margin:6px 0 0'));
     // Campaign
     const sel = h('select'); for (const c of this.campaigns) { const o = h('option', c); o.value = c; o.selected = c === this.chosen; sel.append(o); }
     sel.addEventListener('change', async () => { await this.choose(sel.value); this.render(); });
@@ -76,7 +125,7 @@ class ImportApp extends foundry.applications.api.ApplicationV2 {
       }
     }
     // What to import
-    root.append(h('h3', 'Import', 'margin:6px 0 0'));
+    root.append(h('h3', 'What to import', 'margin:6px 0 0'));
     const opts = [
       ['actors', 'Characters & NPCs', true], ['journal', 'Handouts (journal)', true], ['scenes', 'Pages (scenes, tokens, walls, drawings)', true],
       ['tables', 'Roll tables', true], ['macros', 'Macros (kept as Roll20 text)', true], ['playlists', 'Jukebox (playlists)', true],
@@ -95,8 +144,6 @@ class ImportApp extends foundry.applications.api.ApplicationV2 {
     const rulesSel = h('select'); rulesSel.dataset.rules = '1';
     for (const [v, label] of [['2014', '2014 rules (legacy)'], ['2024', '2024 rules (modern)']]) { const o = h('option', label); o.value = v; o.selected = (v === '2014') === legacyRules(); rulesSel.append(o); }
     root.append(row(h('label', 'Compendium versions'), rulesSel));
-    const bar = h('progress', '', 'width:100%;'); bar.max = 100; bar.value = 0;
-    const log = h('pre', '', 'height:180px;overflow:auto;margin:0;padding:6px;font-size:12px;white-space:pre-wrap;background:rgba(0,0,0,.08);border-radius:4px;');
     const go = h('button', 'Import'); go.type = 'button';
     go.addEventListener('click', async () => {
       if (this.running) return;
@@ -104,7 +151,6 @@ class ImportApp extends foundry.applications.api.ApplicationV2 {
       const options = Object.fromEntries([...root.querySelectorAll('[data-opt]')].map((c) => [c.dataset.opt, c.checked]));
       options.rules = rulesSel.value;
       const users = Object.fromEntries([...root.querySelectorAll('[data-player]')].map((s) => [s.dataset.player, s.value]).filter(([, v]) => v));
-      const say = (t) => { log.textContent += t + '\n'; log.scrollTop = log.scrollHeight; console.log('[r20import]', t); };
       try {
         await runImport(this.chosen, this.index, options, users, say, (p) => { bar.value = p; });
         say('Done.'); ui.notifications.info('Roll20 import finished.');
@@ -118,7 +164,6 @@ class ImportApp extends foundry.applications.api.ApplicationV2 {
       if (this.running) return;
       if (fix && !(await foundry.applications.api.DialogV2.confirm({ window: { title: 'Fix characters' }, content: '<p>Add what is missing, use the Roll20 text where the DM changed it, and set ability scores, HP, AC, speeds and proficiencies to the Roll20 values, on every imported player character?</p><p>Things only in Foundry are left alone.</p>' }))) return;
       this.running = true; go.disabled = check.disabled = fixAll.disabled = true;
-      const say = (t) => { log.textContent += t + '\n'; log.scrollTop = log.scrollHeight; console.log('[r20import]', t); };
       try { await runAudit({ fix, campaign: this.chosen, rules: root.querySelector('[data-rules]')?.value }, say); }
       catch (e) { console.error(e); say('Stopped: ' + (e && e.message || e)); }
       finally { this.running = false; go.disabled = check.disabled = fixAll.disabled = false; }
@@ -149,6 +194,16 @@ async function fetchJSON(path) {
   const r = await fetch(foundry.utils.getRoute(path));
   if (!r.ok) throw new Error(path + ': ' + r.status);
   return r.json();
+}
+// Foundry's own file upload, into the Data folder (needs "Upload New Files").
+const FilePickerClass = () => foundry.applications.apps.FilePicker.implementation;
+async function uploadFile(path, bytes) {
+  const i = path.lastIndexOf('/');
+  const r = await FilePickerClass().upload('data', path.slice(0, i), new File([bytes], path.slice(i + 1)), {}, { notify: false });
+  if (!r || r.status === 'error') throw new Error('Foundry refused to save ' + path + (r && r.message ? ': ' + r.message : ''));
+}
+async function makeDir(path) {
+  try { await FilePickerClass().createDirectory('data', path, {}); } catch { /* already there */ }
 }
 async function findCampaigns() {
   try {

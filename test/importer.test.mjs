@@ -410,3 +410,85 @@ test('species, background and class are linked; a subclass goes to its own class
   assert.equal(sys.details.background, items.find((i) => i.type === 'background')._id);
   assert.equal(sys.details.originalClass, items.find((i) => i.name === 'Fighter')._id, 'the highest-level class, given an id');
 });
+
+// ---- unpacking in Foundry (unpack.js): the same results as r20prep.py --------------
+import { unpackExport, readZip, entryBytes } from '../importer/module/scripts/unpack.js';
+
+function fakeData() {
+  const written = new Map();
+  const dirs = new Set();
+  return {
+    written, dirs,
+    put: async (path, bytes) => {
+      const dir = path.slice(0, path.lastIndexOf('/'));
+      assert.ok(dirs.has(dir), 'folder made before upload: ' + dir);
+      written.set(path, Buffer.from(bytes));
+    },
+    mkdir: async (path) => { dirs.add(path); },
+  };
+}
+const fileOf = (name, bytes) => new File([bytes], name);
+
+test('unpack.js: an r20Exporter zip, deflate-compressed, unpacks like r20prep.py', async () => {
+  const jpg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 1, 2, 3]);
+  const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2]);
+  const campaign = {
+    campaign_title: 'The Shattered Lands', characters: [npc], handouts: [{ id: '-Hbag', name: 'Bag' }], pages: [page],
+    players: [{ id: '-Pplayer', displayname: 'Scott' }], jukebox: [{ id: '-T1', title: 'Battle' }], jukeboxfolder: [{ n: 'Combat', i: ['-T1'] }],
+    journalfolder: [], tables: [], macros: [],
+  };
+  const files = {
+    'campaign.json': JSON.stringify(campaign), 'chat_archive.json': '[]',
+    'characters/000 - TstW - Ogre/character.json': JSON.stringify(npc), 'characters/000 - TstW - Ogre/avatar.png': jpg,
+    'journal/000 - TstW - Ogre/character.json': JSON.stringify(npc), 'journal/000 - TstW - Ogre/avatar.png': jpg,
+    'journal/001 - Bag/handout.json': JSON.stringify({ id: '-Hbag', name: 'Bag' }), 'journal/001 - Bag/avatar.png': png,
+    'pages/000 - Bridge Encounter/page.json': JSON.stringify(page), 'pages/000 - Bridge Encounter/graphics/-Gmap.png': jpg,
+    'jukebox/000 - Combat/000 - Battle.mp3': Buffer.from('ID3....'),
+  };
+  // A deflate zip, as r20Exporter (JSZip) makes them.
+  let bytes;
+  try {
+    const tmp = mkdtempSync(join(tmpdir(), 'unpack-'));
+    for (const [n, b] of Object.entries(files)) { mkdirSync(join(tmp, 'src', n, '..'), { recursive: true }); writeFileSync(join(tmp, 'src', n), b); }
+    execFileSync('python3', ['-c', 'import sys,zipfile,os\nz=zipfile.ZipFile(sys.argv[1],"w",zipfile.ZIP_DEFLATED)\nfor d,_,fs in os.walk(sys.argv[2]):\n  for f in fs: p=os.path.join(d,f); z.write(p,os.path.relpath(p,sys.argv[2]))\nz.close()', join(tmp, 'x.zip'), join(tmp, 'src')]);
+    bytes = readFileSync(join(tmp, 'x.zip'));
+  } catch { bytes = zip(Object.entries(files).map(([n, b]) => [n, Buffer.from(b)])); }
+  const entries = await readZip(fileOf('x.zip', bytes));
+  assert.equal(new TextDecoder().decode(await entryBytes(entries.find((e) => e.name === 'campaign.json'))), files['campaign.json']);
+
+  const d = fakeData();
+  const { slug, index } = await unpackExport([fileOf('The Shattered Lands.zip', bytes)], d);
+  assert.equal(slug, 'the-shattered-lands');
+  const at = 'r20import/the-shattered-lands/';
+  assert.equal(index.characters['-Cnpc'], 'characters/000 - TstW - Ogre');
+  assert.equal(index.handouts['-Hbag'], 'journal/001 - Bag');
+  assert.equal(index.pages[page.id], 'pages/000 - Bridge Encounter');
+  assert.equal(index.files['characters/000 - TstW - Ogre/avatar.png'], 'characters/000_-_TstW_-_Ogre/avatar.jpg', 'real file type, safe names');
+  assert.equal(index.tracks['-T1'], 'jukebox/000 - Combat/000 - Battle.mp3');
+  assert.ok(d.written.has(at + index.files['jukebox/000 - Combat/000 - Battle.mp3']));
+  assert.ok(d.written.has(at + 'pages/000_-_Bridge_Encounter/graphics/-Gmap.jpg'));
+  assert.ok(![...d.written.keys()].some((k) => k.includes('journal/000')), 'duplicate character copies are skipped');
+  assert.ok(![...d.written.keys()].some((k) => /chat_archive|character\.json/.test(k)));
+  assert.deepEqual(JSON.parse(d.written.get(at + 'index.json')), JSON.parse(JSON.stringify(index)));
+  assert.equal(JSON.parse(d.written.get(at + 'campaign.json')).campaign_title, 'The Shattered Lands');
+  assert.equal([...d.written.keys()].pop(), at + 'index.json', 'index written last');
+});
+
+test('unpack.js: multi-part Campaign Exporter export with jukebox audio beside it', async () => {
+  const jpg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 9, 9]);
+  const camp = { campaign_title: 'Two Parts - characters', pages: [], characters: [npc], handouts: [], players: [{ id: '-P', displayname: 'Sam' }], jukebox: [{ id: '-T1', title: 'x' }, { id: '-T2', title: 'Tavern' }], jukeboxfolder: ['-T1', '-T2'],
+    r20e: { format: 1, scope: 'characters', assets: { 'https://x/max.png': 'assets/00001.png' }, tracks: { '-T1': 'assets/00003.mp3' }, audioFolder: 'Two Parts - audio', audioFiles: { '-T2': '-T2.audio' } } };
+  const p1 = fileOf('Two Parts - Foundry export part 1.zip', zip([['assets/00001.png', jpg]]));
+  const p2 = fileOf('Two Parts - Foundry export part 2.zip', zip([['assets/00003.mp3', Buffer.from('ID3x')], ['campaign.json', Buffer.from(JSON.stringify(camp))]]));
+  const audio = fileOf('-T2.audio', Buffer.from('OggS\0\x02rest'));
+  await assert.rejects(unpackExport([p1], fakeData()), /campaign\.json/);
+  const d = fakeData();
+  const { slug, index } = await unpackExport([p1, p2, audio], d);
+  assert.equal(slug, 'two-parts-characters');
+  assert.equal(index.files['assets/00001.png'], 'assets/00001.jpg');
+  assert.equal(index.assets['https://x/max.png'], 'assets/00001.png');
+  assert.equal(index.tracks['-T1'], 'assets/00003.mp3');
+  assert.equal(index.files[index.tracks['-T2']], 'audio/-T2.ogg');
+  assert.ok(d.written.has('r20import/two-parts-characters/audio/-T2.ogg'));
+  assert.deepEqual(index.players, [{ id: '-P', name: 'Sam' }]);
+});
